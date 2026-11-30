@@ -108,6 +108,8 @@ export default function App() {
   const [assistProvider, setAssistProvider] = useState<AssistProvider>("auto");
   const [assistAutomatic, setAssistAutomatic] = useState(false);
   const runId = useRef(0);
+  const localFallbackRun = useRef<number | null>(null);
+  const importInProgress = useRef(false);
   const bookSelectionRun = useRef(0);
   const shouldContinue = useRef(false);
   const playerRef = useRef<AudioPlayer | null>(null);
@@ -199,11 +201,10 @@ export default function App() {
   }, []);
 
   const stop = useCallback(async (reset = false) => {
-    runId.current += 1;
+    const stoppedRun = ++runId.current;
     shouldContinue.current = false;
     activeNeuralSegmentRef.current = null;
     neuralPrefetchRef.current = null;
-    await Speech.stop().catch(() => undefined);
     try {
       playerRef.current?.setActiveForLockScreen(false);
       playerSubscriptionRef.current?.remove();
@@ -215,6 +216,8 @@ export default function App() {
     const oldFile = cachedAudioRef.current;
     cachedAudioRef.current = null;
     if (oldFile) { try { oldFile.delete(); } catch { /* cache cleanup must not block controls */ } }
+    await Speech.stop().catch(() => undefined);
+    if (stoppedRun !== runId.current) return;
     setPlaying(false);
     setPaused(false);
     if (reset) setCurrentSentence(0);
@@ -245,7 +248,8 @@ export default function App() {
     void updateReadingPosition(book.id, index).catch(() => undefined);
     if (token !== runId.current || !shouldContinue.current) return;
 
-    if (provider === "neural") {
+    if (provider === "neural" && localFallbackRun.current !== token) {
+      try {
       const prefetched = neuralPrefetchRef.current;
       neuralPrefetchRef.current = null;
       const audioBytes = prefetched && prefetched.token === token && prefetched.index === index
@@ -279,7 +283,7 @@ export default function App() {
           cachedAudioRef.current = null;
           if (cached) { try { cached.delete(); } catch { /* cleanup only */ } }
           if (shouldContinue.current && segment.token === runId.current) {
-            void playSentence(segment.book, segment.index + 1, segment.token).catch(handlePlaybackError);
+            void playSentence(segment.book, segment.index + 1, segment.token).catch(reason => { if (segment.token === runId.current) handlePlaybackError(reason); });
           } else {
             setPlaying(false);
             setPaused(false);
@@ -306,18 +310,31 @@ export default function App() {
         void promise.catch(() => undefined);
       }
       return;
+      } catch {
+        if (token !== runId.current || !shouldContinue.current) return;
+        localFallbackRun.current = token;
+        neuralPrefetchRef.current = null;
+        activeNeuralSegmentRef.current = null;
+        try { playerSubscriptionRef.current?.remove(); playerRef.current?.setActiveForLockScreen(false); playerRef.current?.pause(); playerRef.current?.remove(); } catch { /* released */ }
+        playerSubscriptionRef.current = null;
+        playerRef.current = null;
+        const staleFile = cachedAudioRef.current;
+        cachedAudioRef.current = null;
+        if (staleFile) { try { staleFile.delete(); } catch { /* cleanup */ } }
+        setError("Neural voice unavailable. Continuing with the installed device voice.");
+      }
     }
 
     await new Promise<void>((resolve, reject) => {
       Speech.speak(sentence, {
-        voice: voice || undefined,
+        ...(provider === "system" && voice ? { voice } : {}),
         rate: assistRate(book, index, rate),
         volume,
         onDone: () => {
           // Do not chain one unresolved promise per sentence for the lifetime of a long book.
           // Schedule the next utterance and release this sentence's promise immediately.
           if (token === runId.current && shouldContinue.current) {
-            void playSentence(book, index + 1, token).catch(handlePlaybackError);
+            void playSentence(book, index + 1, token).catch(reason => { if (token === runId.current) handlePlaybackError(reason); });
           }
           resolve();
         },
@@ -336,10 +353,11 @@ export default function App() {
 
   const start = useCallback(async (fromIndex?: number) => {
     if (!selected || !selected.sentences.length) return;
-    const token = runId.current + 1;
-    runId.current = token;
-    await Speech.stop().catch(() => undefined);
+    const stopping = stop();
+    const token = runId.current;
+    await stopping;
     if (token !== runId.current) return;
+    localFallbackRun.current = null;
     shouldContinue.current = true;
     setPlaying(true);
     setPaused(false);
@@ -351,45 +369,36 @@ export default function App() {
     } catch (reason) {
       if (token === runId.current) handlePlaybackError(reason);
     }
-  }, [selected, currentSentence, playSentence, soundEffects]);
+  }, [selected, currentSentence, playSentence, soundEffects, stop]);
 
   const togglePlay = useCallback(async () => {
     if (!selected) return;
     if (playing && !paused) {
-      setPlaying(false);
-      setPaused(true);
-      if (provider === "neural") {
-        shouldContinue.current = false;
-        playerRef.current?.pause();
-      }
-      else if (Platform.OS === "android") await Speech.stop().catch(() => undefined);
-      else await Speech.pause().catch(() => undefined);
-      feedback(soundEffects);
-      return;
-    }
-    if (paused) {
-      setPlaying(true);
-      setPaused(false);
-      if (provider === "neural" && playerRef.current && cachedAudioRef.current) {
-        shouldContinue.current = true;
-        playerRef.current.play();
-      } else if (provider === "system" && Platform.OS !== "android") await Speech.resume().catch(() => undefined);
-      else await start(currentSentence);
+      const stopping = stop();
+      const token = runId.current;
+      await stopping;
+      if (token === runId.current) setPaused(true);
       return;
     }
     await start(currentSentence);
-  }, [selected, playing, paused, provider, soundEffects, start, currentSentence]);
+  }, [selected, playing, paused, start, currentSentence, stop]);
 
   const move = useCallback(async (delta: number) => {
     if (!selected) return;
-    await stop();
+    const selection = bookSelectionRun.current;
+    const stopping = stop();
+    const token = runId.current;
+    await stopping;
+    if (selection !== bookSelectionRun.current || token !== runId.current) return;
     const target = Math.max(0, Math.min(selected.sentences.length - 1, currentSentence + delta));
     setCurrentSentence(target);
     setBooks((current) => current.map((item) => item.id === selected.id ? { ...item, lastSentenceIndex: target } : item));
-    await updateReadingPosition(selected.id, target);
+    await updateReadingPosition(selected.id, target).catch(() => setError("Could not save reading position. Check available storage."));
   }, [selected, currentSentence, stop]);
 
   async function importDocument(): Promise<void> {
+    if (importInProgress.current) return;
+    importInProgress.current = true;
     setError("");
     setSuccess("");
     try {
@@ -399,14 +408,17 @@ export default function App() {
       if (result.canceled) return;
       const asset = result.assets[0];
       if (!asset) return;
-      bookSelectionRun.current += 1;
+      const selection = ++bookSelectionRun.current;
+      await stop();
       setBusy(true); setIndexProgress(1); setIndexLabel("Preparing import");
       const book = await indexMobileDocument(asset.uri, asset.name, asset.size ?? 0, api, (progress, label) => {
         setIndexProgress(progress); setIndexLabel(label);
       });
       await saveBook(book);
       const latest = await listBooks();
-      setBooks(latest); setSelectedId(book.id); setSelectedBook(book); setCurrentSentence(0); setScreen("reader");
+      setBooks(latest);
+      if (selection !== bookSelectionRun.current) return;
+      setSelectedId(book.id); setSelectedBook(book); setCurrentSentence(0); setScreen("reader");
       setIndexProgress(100); setIndexLabel("Book ready to read");
       setSuccess("“" + book.title + "” is indexed and ready to read.");
       feedback(soundEffects);
@@ -414,6 +426,7 @@ export default function App() {
       setSuccess("");
       setError(reason instanceof Error ? reason.message : "The selected document could not be imported.");
     } finally {
+      importInProgress.current = false;
       setBusy(false);
     }
   }
@@ -441,19 +454,21 @@ export default function App() {
 
   async function removeSelected(): Promise<void> {
     if (!selected) return;
-    bookSelectionRun.current += 1;
     Alert.alert("Remove this book?", "This removes its local reading index, not the original file.", [
       { text: "Cancel", style: "cancel" },
       { text: "Remove", style: "destructive", onPress: () => {
         void (async () => {
+          const selection = ++bookSelectionRun.current;
           await stop();
           await deleteBook(selected.id);
           const remaining = await listBooks();
           const firstBook = remaining[0] ? await getBook(remaining[0].id) : null;
-          setBooks(remaining); setSelectedId(remaining[0]?.id ?? null); setSelectedBook(firstBook);
+          setBooks(remaining);
+          if (selection !== bookSelectionRun.current) return;
+          setSelectedId(remaining[0]?.id ?? null); setSelectedBook(firstBook);
           setCurrentSentence(firstBook?.lastSentenceIndex ?? 0);
           setScreen("library");
-        })();
+        })().catch(() => setError("Could not remove the book. Try again."));
       } },
     ]);
   }
@@ -462,6 +477,7 @@ export default function App() {
     try {
       if (apiBaseUrl.trim()) {
         const parsed = new URL(apiBaseUrl.trim());
+        if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error("Service URL cannot contain credentials, a query or fragment.");
         if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("The service URL must use HTTP or HTTPS.");
         if (parsed.protocol !== "https:" && !["localhost", "127.0.0.1", "10.0.2.2"].includes(parsed.hostname)) {
           throw new Error("Use HTTPS for non-local services.");
@@ -481,6 +497,7 @@ export default function App() {
         SecureStore.setItemAsync("readaloud.assistProvider", assistProvider),
         SecureStore.setItemAsync("readaloud.assistAutomatic", String(assistAutomatic)),
       ]);
+      await stop();
       setError("");
       setScreen("settings");
       Alert.alert("Settings saved", "Service credentials are stored in the platform secure store.");
@@ -597,14 +614,14 @@ export default function App() {
       <View style={styles.pageHeading}><Text style={styles.eyebrow}>MAKE IT YOURS</Text><Text style={styles.screenTitle}>Reader settings</Text><Text style={styles.pageDescription}>Choose the voice, reading pace and interaction style that feels right.</Text></View>
       <View style={styles.settingsCard}>
         <Text style={styles.formLabel}>VOICE SOURCE</Text>
-        <View style={styles.segmentRow}><Pressable style={[styles.segment, provider === "system" && styles.segmentActive]} onPress={() => setProvider("system")}><Text style={[styles.segmentText, provider === "system" && styles.segmentTextActive]}>Device voice</Text></Pressable><Pressable style={[styles.segment, provider === "neural" && styles.segmentActive]} onPress={() => setProvider("neural")}><Text style={[styles.segmentText, provider === "neural" && styles.segmentTextActive]}>Neural voice</Text></Pressable></View>
+        <View style={styles.segmentRow}><Pressable style={[styles.segment, provider === "system" && styles.segmentActive]} onPress={() => { void stop(); setProvider("system"); setVoice(""); }}><Text style={[styles.segmentText, provider === "system" && styles.segmentTextActive]}>Device voice</Text></Pressable><Pressable style={[styles.segment, provider === "neural" && styles.segmentActive]} onPress={() => { void stop(); setProvider("neural"); setVoice("en-US-JennyNeural"); }}><Text style={[styles.segmentText, provider === "neural" && styles.segmentTextActive]}>Neural voice</Text></Pressable></View>
         {provider === "system" ? <>
           <Text style={styles.formLabel}>INSTALLED ENGLISH VOICES</Text>
-          {voiceList.length === 0 ? <Text style={styles.formHint}>Voice availability depends on Android/iOS and installed language packs. The system default remains available.</Text> : voiceList.map((item) => <Pressable key={item.identifier} style={[styles.voiceOption, voice === item.identifier && styles.voiceOptionSelected]} onPress={() => setVoice(item.identifier)}><View style={styles.voiceAvatar}><Text>{(item.gender || "").toLowerCase().includes("female") ? "♀" : (item.gender || "").toLowerCase().includes("male") ? "♂" : "♫"}</Text></View><View style={styles.voiceInfo}><Text style={styles.voiceName}>{item.name}</Text><Text style={styles.formHint}>{item.language} · {item.quality || "System voice"}</Text></View><Text style={styles.voiceRadio}>{voice === item.identifier ? "●" : "○"}</Text></Pressable>)}
+          {voiceList.length === 0 ? <Text style={styles.formHint}>Voice availability depends on Android/iOS and installed language packs. The system default remains available.</Text> : voiceList.map((item) => <Pressable key={item.identifier} style={[styles.voiceOption, voice === item.identifier && styles.voiceOptionSelected]} onPress={() => { void stop(); setVoice(item.identifier); }}><View style={styles.voiceAvatar}><Text>{(item.gender || "").toLowerCase().includes("female") ? "♀" : (item.gender || "").toLowerCase().includes("male") ? "♂" : "♫"}</Text></View><View style={styles.voiceInfo}><Text style={styles.voiceName}>{item.name}</Text><Text style={styles.formHint}>{item.language} · {item.quality || "System voice"}</Text></View><Text style={styles.voiceRadio}>{voice === item.identifier ? "●" : "○"}</Text></Pressable>)}
           <Text style={styles.formHint}>Installed system voices vary in naturalness. Neural voices sound more expressive but require your configured service and an internet connection.</Text>
         </> : <>
           <Text style={styles.formLabel}>NEURAL VOICE</Text>
-          {([{id:"en-US-JennyNeural",name:"Jenny",detail:"US English · Female"},{id:"en-US-GuyNeural",name:"Guy",detail:"US English · Male"},{id:"en-GB-SoniaNeural",name:"Sonia",detail:"UK English · Female"},{id:"en-GB-RyanNeural",name:"Ryan",detail:"UK English · Male"},{id:"en-IN-NeerjaNeural",name:"Neerja",detail:"Indian English · Female"},{id:"en-IN-PrabhatNeural",name:"Prabhat",detail:"Indian English · Male"}]).map((option) => <Pressable key={option.id} style={[styles.voiceOption, voice === option.id && styles.voiceOptionSelected]} onPress={() => setVoice(option.id)}><View style={styles.voiceAvatar}><Text>{option.detail.includes("Female") ? "♀" : "♂"}</Text></View><View style={styles.voiceInfo}><Text style={styles.voiceName}>{option.name}</Text><Text style={styles.formHint}>{option.detail}</Text></View><Text style={styles.voiceRadio}>{voice === option.id ? "●" : "○"}</Text></Pressable>)}
+          {([{id:"en-US-JennyNeural",name:"Jenny",detail:"US English · Female"},{id:"en-US-GuyNeural",name:"Guy",detail:"US English · Male"},{id:"en-GB-SoniaNeural",name:"Sonia",detail:"UK English · Female"},{id:"en-GB-RyanNeural",name:"Ryan",detail:"UK English · Male"},{id:"en-IN-NeerjaNeural",name:"Neerja",detail:"Indian English · Female"},{id:"en-IN-PrabhatNeural",name:"Prabhat",detail:"Indian English · Male"}]).map((option) => <Pressable key={option.id} style={[styles.voiceOption, voice === option.id && styles.voiceOptionSelected]} onPress={() => { void stop(); setVoice(option.id); }}><View style={styles.voiceAvatar}><Text>{option.detail.includes("Female") ? "♀" : "♂"}</Text></View><View style={styles.voiceInfo}><Text style={styles.voiceName}>{option.name}</Text><Text style={styles.formHint}>{option.detail}</Text></View><Text style={styles.voiceRadio}>{voice === option.id ? "●" : "○"}</Text></Pressable>)}
           <Text style={styles.formLabel}>READALOUD SERVICE URL</Text><TextInput autoCapitalize="none" autoCorrect={false} keyboardType="url" style={styles.field} value={apiBaseUrl} onChangeText={setApiBaseUrl} placeholder="https://your-service.example"/>
           <Text style={styles.formLabel}>SERVICE ACCESS TOKEN</Text><TextInput autoCapitalize="none" autoCorrect={false} secureTextEntry style={styles.field} value={apiToken} onChangeText={setApiToken} placeholder="Provided by your service administrator"/>
           <Text style={styles.formHint}>Do not enter credentials for a service you do not trust. Sentence text is sent to this server and then to its configured voice provider.</Text>

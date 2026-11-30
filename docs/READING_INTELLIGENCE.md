@@ -18,3 +18,7 @@ Off: original reading, no AI calls. Natural: contextual pacing, no explanation. 
 - Verify mode/provider persistence, switching books/seeking during pending requests, cancellation, caption/source fidelity, explanation audio without position changes, and system/neural playback through AI outages.
 - Confirm production free-tier-only settings, actual account/model availability, data-use/retention terms, privacy notice and quota limits. Gemini free-tier content may be used to improve products; do not send confidential books.
 - Test Android, iOS and Windows on actual builds. No live calls or device tests were run during source implementation.
+
+## Playback recovery
+
+A failed neural speech request falls back to the device voice for the remainder of the current run. Pause cancels pending callbacks and resumes from the current sentence boundary. Changing voice or selecting/importing another book stops obsolete playback. Verify these flows on actual builds. Production API keys and free-tier eligibility still require operator configuration.

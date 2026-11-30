@@ -495,3 +495,7 @@ The following source-level regression tests supplement the earlier scenario matr
 | Mobile persistence | Source hardening now floors fractional indexes and clamps negative values to zero; add runtime persistence verification to the platform/device suite |
 
 These tests validate selected boundaries, not the complete acceptance matrix. Passing them would not replace native builds, end-to-end tests, security review or device verification.
+
+## Reading intelligence and playback recovery — NOT RUN
+
+See [READING_INTELLIGENCE.md](./READING_INTELLIGENCE.md). Verify JSON endpoints, private validation errors, quota/Redis failure, original playback during AI failure, neural request fallback, pause/resume at the current sentence, obsolete playback cancellation, and IndexedDB v1 migration. Record actual platform results before release.
