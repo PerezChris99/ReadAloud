@@ -14,6 +14,11 @@
 5. Restrict ingress, apply connection / request timeouts, use non-root containers, patch dependencies, and monitor 4xx/5xx, latency, rate-limits and provider failures.
 6. Add per-user authentication, token rotation and usage attribution before offering an internet-facing multi-user speech service. A single shared bearer token is not a public-user identity system.
 
+## AI assistance
+- AI is disabled on the server until explicitly enabled, and off by default on clients. Only a bounded passage is submitted, with no filename, full library, or provider key. Output is data, not executable instructions; original narration is preserved.
+- Gemini/Groq keys stay server-side. Authenticated requests are rate-limited, concurrency-limited, time-bounded and subject to per-provider UTC daily attempt caps (shared via Redis in production).
+- Free-tier status depends on the operator account. Use free-tier-only projects, confirm actual quota and review provider retention/data-use terms. Do not configure paid fallback or send confidential passages without authorization.
+
 ## Local-first behaviour
 - Text, DOCX and EPUB are parsed locally by clients. The desktop parses text PDFs locally and only falls back to the configured API when local extraction fails.
 - Mobile currently uses the configured API for PDF and image OCR. It will not upload those files if no service URL is configured.

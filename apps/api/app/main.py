@@ -18,6 +18,7 @@ from slowapi.util import get_remote_address
 from .extractors import ALLOWED_EXTENSIONS, extract_document
 from .security import RequestBodyLimitMiddleware, api_environment, verify_client
 from .speech import VOICE_PRESETS, synthesize_neural_speech
+from .intelligence import AssistRequest, AssistResult, assist, configured
 
 APP_VERSION = "0.2.0"
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
@@ -90,7 +91,7 @@ app.add_middleware(
 app.add_middleware(
     RequestBodyLimitMiddleware,
     max_bytes=MAX_SPEECH_REQUEST_BYTES,
-    paths={"/v1/speech"},
+    paths={"/v1/speech", "/v1/reading/assist"},
 )
 
 class SpeechRequest(BaseModel):
@@ -155,6 +156,16 @@ async def extract(request: Request, file: UploadFile = File(...)):
         await file.close()
         if acquired:
             EXTRACTION_SEMAPHORE.release()
+
+@app.get("/v1/reading/providers", dependencies=[Depends(verify_client)])
+@limiter.limit("30/minute")
+async def reading_providers(request: Request):
+    return {"gemini": configured("gemini"), "groq": configured("groq")}
+
+@app.post("/v1/reading/assist", dependencies=[Depends(verify_client)], response_model=AssistResult)
+@limiter.limit("6/minute;30/day")
+async def reading_assist(request: Request, payload: AssistRequest):
+    return await assist(payload)
 
 @app.post("/v1/speech", dependencies=[Depends(verify_client)])
 @limiter.limit("30/minute")

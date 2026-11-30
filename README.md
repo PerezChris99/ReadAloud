@@ -113,6 +113,10 @@ uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8787
 
 Do not expose that development command to the public internet. Production requires HTTPS, a high-entropy `READALOUD_API_TOKEN`, exact `READALOUD_ALLOWED_HOSTS` and `READALOUD_CORS_ORIGINS`, protected shared Redis rate-limit storage, secret-manager-backed Azure credentials, ingress/request timeouts, monitoring and provider spend limits. A single shared bearer token is not a multi-user identity or account system.
 
+## Optional reading intelligence
+
+Choose Off, Natural, Simple or Detailed in Reader settings. Natural uses bounded contextual pacing without changing narration. Simple or Detailed offers separate passage explanations, with optional device-voice listening. Choose Gemini, Groq or Auto (Gemini then Groq). Automatic assistance is opt-in, limited to short passages, and never blocks original playback. See [AI setup and validation](docs/READING_INTELLIGENCE.md).
+
 ## Supported import formats
 
 Format support varies by platform and extraction path. Current code includes TXT, DOCX, EPUB, HTML/Markdown/RTF-style text and PDF/image extraction paths. Mobile PDF and image OCR require the optional API; desktop PDF attempts local extraction and can use the API fallback. Validate the actual sample corpus and error states per platform before advertising support in a store listing.

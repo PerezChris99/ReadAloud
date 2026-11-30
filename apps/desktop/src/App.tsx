@@ -5,6 +5,8 @@ import { indexDocument } from "./lib/documents";
 import { listBooks, getBook, removeBook, saveBook, updateReadingPosition } from "./lib/storage";
 import { neuralSpeechUrl, normaliseApiUrl, type ApiSettings } from "./lib/api";
 import { LEGAL_COPY } from "./lib/legal";
+import { ASSIST_MODES, ASSIST_PROVIDERS, type AssistMode, type AssistProvider } from "@readaloud/reader-core";
+import { useReadingAssist } from "./lib/useReadingAssist";
 
 type Notice = { tone: "good" | "warn" | "error"; message: string } | null;
 
@@ -49,6 +51,10 @@ export default function App() {
   const [effects, setEffects] = useState(true);
   const [apiBase, setApiBase] = useState("");
   const [apiToken, setApiToken] = useState("");
+  const [assistMode, setAssistMode] = useState<AssistMode>(() => { try { const value = localStorage.getItem("readaloud.assistMode") as AssistMode; return ASSIST_MODES.includes(value) ? value : "off"; } catch { return "off"; } });
+  const [assistProvider, setAssistProvider] = useState<AssistProvider>(() => { try { const value = localStorage.getItem("readaloud.assistProvider") as AssistProvider; return ASSIST_PROVIDERS.includes(value) ? value : "auto"; } catch { return "auto"; } });
+  const [assistAutomatic, setAssistAutomatic] = useState(false);
+  useEffect(() => { try { localStorage.setItem("readaloud.assistMode", assistMode); localStorage.setItem("readaloud.assistProvider", assistProvider); } catch { /* session preferences remain available */ } }, [assistMode, assistProvider]);
   const [showSettings, setShowSettings] = useState(false);
   const [infoPage, setInfoPage] = useState<"about" | "privacy" | "terms" | "license" | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -62,6 +68,8 @@ export default function App() {
   const selected = selectedBook;
   const api: ApiSettings = useMemo(() => ({ baseUrl: normaliseApiUrl(apiBase), token: apiToken }), [apiBase, apiToken]);
   const activeSentence = selected?.sentences[sentenceIndex] ?? "";
+  const assistance = useReadingAssist(selected, sentenceIndex, playing, api, assistMode, assistProvider, assistAutomatic);
+  const assistRate = assistance.getRate;
   const pageIndex = selected ? sentenceToPageIndex(selected.sentences, selected.pagePreviews, sentenceIndex) : 0;
   const pagePreview = selected?.pagePreviews[pageIndex] ?? "";
   const progressPercent = selected?.sentences.length ? Math.round(((sentenceIndex + 1) / selected.sentences.length) * 100) : 0;
@@ -128,7 +136,7 @@ export default function App() {
     if (!sentence) return;
     try {
       if (provider === "neural") {
-        const objectUrl = await neuralSpeechUrl(sentence, voice, rate, volume, api);
+        const objectUrl = await neuralSpeechUrl(sentence, voice, assistRate(book, index, rate), volume, api);
         if (runToken !== playbackRunRef.current || !shouldContinue.current) {
           URL.revokeObjectURL(objectUrl);
           return;
@@ -159,7 +167,7 @@ export default function App() {
         const utterance = new SpeechSynthesisUtterance(sentence);
         const chosen = voices.find((item) => item.name === voice || item.voiceURI === voice);
         if (chosen) utterance.voice = chosen;
-        utterance.rate = rate;
+        utterance.rate = assistRate(book, index, rate);
         utterance.volume = volume;
         utterance.onend = () => {
           if (runToken !== playbackRunRef.current) return;
@@ -182,7 +190,7 @@ export default function App() {
       shouldContinue.current = false;
       setNotice({ tone: "error", message: error instanceof Error ? error.message : "Speech playback failed." });
     }
-  }, [api, provider, rate, volume, voice, voices]);
+  }, [api, provider, rate, volume, voice, voices, assistRate]);
 
   const togglePlay = useCallback(() => {
     if (!selected || !selected.sentences.length) return;
@@ -212,6 +220,7 @@ export default function App() {
     setPlaying(true);
     chime(effects, "play");
     const runToken = ++playbackRunRef.current;
+    window.speechSynthesis.cancel();
     void speakIndex(selected, sentenceIndex >= selected.sentences.length - 1 ? 0 : sentenceIndex, runToken);
   }, [selected, playing, provider, effects, speakIndex, sentenceIndex]);
 
@@ -370,6 +379,13 @@ export default function App() {
                   <p>{activeSentence || "Select play to begin listening."}</p>
                   <span className="caption-wave">﹏﹏﹏﹏﹏﹏﹏﹏</span>
                 </div>
+                {assistMode !== "off" && <div className="reading-assist">
+                  <strong>Reading intelligence · {assistMode}</strong>
+                  <p>Original text is preserved. AI notes are separate and may be inaccurate.</p>
+                  <button className="button quiet" disabled={assistance.busy} onClick={() => void assistance.run()}>{assistance.busy ? "Analysing passage…" : assistMode === "natural" ? "Analyse delivery" : "Explain this passage"}</button>
+                  {assistance.result?.explanation && <><p>{assistance.result.explanation}</p><small>AI · {assistance.result.provider}</small><button className="button quiet" onClick={() => { const note = assistance.result?.explanation; if (note) { stopPlayback(); const utterance = new SpeechSynthesisUtterance(note); utterance.rate = rate; utterance.volume = volume; window.speechSynthesis.speak(utterance); } }}>Listen to explanation (device voice)</button></>}
+                  {assistance.status && <p role="status">{assistance.status}</p>}
+                </div>}
                 <div className="player-progress-line"><div className="progress-track"><div style={{ width: progressPercent + "%" }} /></div><div className="progress-labels"><span>{progressPercent}% through this book</span><span>{Math.max(0, selected.sentences.length - sentenceIndex - 1)} left</span></div></div>
                 <div className="transport">
                   <button className="transport-skip" aria-label="Previous sentence" title="Previous sentence" onClick={() => moveSentence(-1)} disabled={sentenceIndex <= 0}>⏮</button>
@@ -403,8 +419,11 @@ export default function App() {
           <span className="pill">PERSONALISE YOUR LISTENING</span><h2 id="settings-title">Reader settings</h2>
           <label className="field-label">Voice provider<select value={provider} onChange={(event) => { setProvider(event.target.value as ReadingPreferences["provider"]); setVoice(""); }}><option value="system">Installed device voices</option><option value="neural">Natural neural voice service</option></select></label>
           {provider === "system" ? <label className="field-label">Installed voice<select value={voice} onChange={(event) => setVoice(event.target.value)}><option value="">System default</option>{systemVoices.map((item) => <option key={item.voiceURI} value={item.voiceURI}>{item.name} · {item.lang}</option>)}</select><small>The sound and language depend on voices installed on this computer.</small></label> : <><label className="field-label">Neural voice<select value={voice} onChange={(event) => setVoice(event.target.value)}><option value="en-US-JennyNeural">Jenny · US English · Female</option><option value="en-US-GuyNeural">Guy · US English · Male</option><option value="en-GB-SoniaNeural">Sonia · UK English · Female</option><option value="en-GB-RyanNeural">Ryan · UK English · Male</option><option value="en-IN-NeerjaNeural">Neerja · Indian English · Female</option><option value="en-IN-PrabhatNeural">Prabhat · Indian English · Male</option></select></label><label className="field-label">ReadAloud service URL<input value={apiBase} onChange={(event) => setApiBase(event.target.value)} placeholder="https://your-readaloud-service.example" autoComplete="url"/></label><label className="field-label">Service access token<input type="password" value={apiToken} onChange={(event) => setApiToken(event.target.value)} placeholder="Entered for this session only" autoComplete="off"/><small>The token stays in memory in this desktop window; it is not saved in the library.</small></label></>}
+          {provider === "system" && <><label className="field-label">Optional ReadAloud service URL<input value={apiBase} onChange={(event) => setApiBase(event.target.value)} placeholder="https://your-readaloud-service.example"/></label><label className="field-label">Service access token<input type="password" value={apiToken} onChange={(event) => setApiToken(event.target.value)} autoComplete="off"/></label></>}
+          <label className="field-label">Reading intelligence<select value={assistMode} onChange={(event) => setAssistMode(event.target.value as AssistMode)}><option value="off">Off — original reading</option><option value="natural">Natural pacing</option><option value="simple">Simple explanations</option><option value="detailed">Detailed explanations</option></select></label>
+          {assistMode !== "off" && <><label className="field-label">AI provider<select value={assistProvider} onChange={(event) => setAssistProvider(event.target.value as AssistProvider)}>{ASSIST_PROVIDERS.map(value => <option key={value} value={value}>{value}</option>)}</select></label><label className="toggle-row"><input type="checkbox" checked={assistAutomatic} onChange={event => setAssistAutomatic(event.target.checked)}/> Automatic passage assistance</label><p className="security-note">Only short passages are sent to the configured service and Gemini or Groq. Free-tier data may be used to improve provider products. Do not enable for confidential books. Original narration remains available.</p></>}
           <label className="toggle-row"><input type="checkbox" checked={effects} onChange={(event) => setEffects(event.target.checked)}/> Gentle interface sound effects</label>
-          <div className="modal-actions"><button className="button quiet" onClick={() => { setProvider(DEFAULT_PREFERENCES.provider); setVoice(""); setRate(1); setVolume(0.8); }}>Reset defaults</button><button className="button primary" onClick={() => { setShowSettings(false); setNotice({ tone: "good", message: "Reading preferences applied for this session." }); }}>Save preferences</button></div>
+          <div className="modal-actions"><button className="button quiet" onClick={() => { setProvider(DEFAULT_PREFERENCES.provider); setVoice(""); setRate(1); setVolume(0.8); setAssistMode("off"); setAssistProvider("auto"); setAssistAutomatic(false); }}>Reset defaults</button><button className="button primary" onClick={() => { setShowSettings(false); setNotice({ tone: "good", message: "Reading preferences applied for this session." }); }}>Save preferences</button></div>
           {provider === "neural" && <p className="security-note">Neural voice text is sent to your configured ReadAloud API, which forwards it to its configured speech provider. Do not enter an untrusted service URL.</p>}
         </section>
       </div>}
