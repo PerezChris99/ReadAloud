@@ -10,7 +10,7 @@ Optional, stateless service for mobile PDF extraction, scanned-document OCR and 
     pip install -r apps/api/requirements.txt
     pip install -r apps/api/requirements-dev.txt  # only when running tests
     cp apps/api/.env.example apps/api/.env
-    uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8787
+    uvicorn app.main:app --app-dir apps/api --env-file apps/api/.env --host 127.0.0.1 --port 8787
 
 Run `pytest -q apps/api/test` from the repository root with the API virtual environment activated to execute the Python tests. `requirements-dev.txt` contains test-only dependencies. Set APP_ENV=development for local setup. Set READALOUD_API_TOKEN to test authenticated client calls. Production startup fails closed without a token. Configure Azure Speech key and region only for neural audio. Install Tesseract OCR for scanned PDFs and images.
 

@@ -19,6 +19,7 @@ import { colors } from "./src/theme";
 import { LEGAL_COPY } from "./src/legal";
 import { ASSIST_MODES, ASSIST_PROVIDERS, type AssistMode, type AssistProvider } from "@readaloud/reader-core";
 import { useReadingAssist } from "./src/useReadingAssist";
+import { useServiceCheck } from "./src/useServiceCheck";
 
 type Screen = "home" | "library" | "reader" | "settings" | "about" | "privacy" | "terms" | "license";
 type Voice = { identifier: string; name: string; language: string; quality?: string; gender?: string };
@@ -124,6 +125,7 @@ export default function App() {
   const api: DocumentApiSettings = useMemo(() => ({ baseUrl: apiBaseUrl.trim(), token: apiToken }), [apiBaseUrl, apiToken]);
   const assistance = useReadingAssist(selected, currentSentence, playing && screen !== "settings", api, assistMode, assistProvider, assistAutomatic);
   const assistRate = assistance.getRate;
+  const serviceCheck = useServiceCheck(api);
 
   useEffect(() => {
     void setAudioModeAsync({
@@ -630,6 +632,8 @@ export default function App() {
           <Text style={styles.formLabel}>OPTIONAL READALOUD SERVICE URL</Text><TextInput autoCapitalize="none" autoCorrect={false} keyboardType="url" style={styles.field} value={apiBaseUrl} onChangeText={setApiBaseUrl} placeholder="https://your-service.example"/>
           <Text style={styles.formLabel}>SERVICE ACCESS TOKEN</Text><TextInput autoCapitalize="none" autoCorrect={false} secureTextEntry style={styles.field} value={apiToken} onChangeText={setApiToken} placeholder="Provided by your service administrator"/>
         </>}
+        <Pressable style={styles.importOutline} disabled={serviceCheck.busy} onPress={() => void serviceCheck.check()}><Text style={styles.importOutlineText}>{serviceCheck.busy ? "Checking service…" : "Check service connection"}</Text></Pressable>
+        {serviceCheck.status ? <Text accessibilityLiveRegion="polite" style={styles.formHint}>{serviceCheck.status}</Text> : null}
         <Text style={styles.formLabel}>READING INTELLIGENCE</Text>
         <View style={styles.segmentRow}>{ASSIST_MODES.map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{selected: assistMode === value}} style={[styles.segment, assistMode === value && styles.segmentActive]} onPress={() => setAssistMode(value)}><Text style={[styles.segmentText, assistMode === value && styles.segmentTextActive]}>{value === "off" ? "Off" : value === "natural" ? "Natural" : value === "simple" ? "Simple" : "Detailed"}</Text></Pressable>)}</View>
         {assistMode !== "off" && <>
@@ -643,6 +647,7 @@ export default function App() {
         <Text style={styles.formLabel}>TEXT SIZE</Text><View style={styles.segmentRow}>{[0.9,1,1.15,1.3].map((value) => <Pressable key={value} style={[styles.rateOption, fontScale === value && styles.segmentActive]} onPress={() => setFontScale(value)}><Text style={[styles.segmentText, fontScale === value && styles.segmentTextActive]}>{value === 0.9 ? "Small" : value === 1 ? "Normal" : value === 1.15 ? "Large" : "XL"}</Text></Pressable>)}</View>
         <View style={styles.preferenceToggle}><View style={styles.preferenceCopy}><Text style={styles.preferenceTitle}>Sentence captions</Text><Text style={styles.formHint}>Show the sentence currently being read.</Text></View><Switch value={captionsEnabled} onValueChange={setCaptionsEnabled} trackColor={{ false: colors.line, true: colors.sky }} thumbColor={colors.surface}/></View>
         <View style={styles.preferenceToggle}><View style={styles.preferenceCopy}><Text style={styles.preferenceTitle}>Sound and haptic feedback</Text><Text style={styles.formHint}>Gentle feedback for player actions.</Text></View><Switch value={soundEffects} onValueChange={setSoundEffects} trackColor={{ false: colors.line, true: colors.sky }} thumbColor={colors.surface}/></View>
+        {error ? <Text accessibilityLiveRegion="polite" style={styles.errorText}>{error}</Text> : null}
         <Pressable style={styles.primaryButton} onPress={() => void saveSettings()}><Text style={styles.primaryButtonText}>Save settings securely</Text></Pressable>
       </View>
     </ScrollView>

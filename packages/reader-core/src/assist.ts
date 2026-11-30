@@ -43,14 +43,40 @@ export function expressiveRate(text: string, rate: number, pace?: AssistPace): n
   return Math.max(0.75, Math.min(1.35, baseline * factor));
 }
 
-export async function requestReadingAssist(settings: { baseUrl: string; token: string }, passage: string, mode: Exclude<AssistMode, "off">, provider: AssistProvider, signal: AbortSignal): Promise<AssistResult> {
-  const base = settings.baseUrl.trim().replace(/\/+$/, "");
+export function validateAssistUrl(value: string): string {
+  const base = value.trim().replace(/\/+$/, "");
   let url: URL;
   try { url = new URL(base); } catch { throw new Error("Configure a trusted ReadAloud service URL in Settings."); }
   const loopback = ["localhost", "127.0.0.1", "10.0.2.2", "[::1]"].includes(url.hostname);
   if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))) {
     throw new Error("Use a trusted HTTPS service URL.");
   }
+  return base;
+}
+
+/** Check configuration without transmitting any document or spending AI quota. */
+export async function checkReadingService(settings: { baseUrl: string; token: string }, signal: AbortSignal): Promise<{ gemini: boolean; groq: boolean; neural: boolean }> {
+  const base = validateAssistUrl(settings.baseUrl);
+  const headers: Record<string, string> = settings.token ? { "X-ReadAloud-Token": settings.token } : {};
+  const get = async (path: string): Promise<Record<string, unknown>> => {
+    const response = await fetch(base + path, { method: "GET", headers, redirect: "error", signal });
+    if (response.status === 401 || response.status === 403) throw new Error("Service access token rejected. Check your credentials.");
+    if (!response.ok) throw new Error("ReadAloud service is unavailable or needs an update.");
+    const raw = await response.text();
+    if (raw.length > 16_384) throw new Error("Unexpected service response.");
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Unexpected service response.");
+    return value as Record<string, unknown>;
+  };
+  const [providers, voices] = await Promise.all([get("/v1/reading/providers"), get("/v1/voices")]);
+  if (typeof providers.gemini !== "boolean" || typeof providers.groq !== "boolean" || typeof voices.configured !== "boolean") {
+    throw new Error("Unexpected service response. Check the service version.");
+  }
+  return { gemini: providers.gemini, groq: providers.groq, neural: voices.configured };
+}
+
+export async function requestReadingAssist(settings: { baseUrl: string; token: string }, passage: string, mode: Exclude<AssistMode, "off">, provider: AssistProvider, signal: AbortSignal): Promise<AssistResult> {
+  const base = validateAssistUrl(settings.baseUrl);
   const response = await fetch(base + "/v1/reading/assist", {
     method: "POST", redirect: "error", signal,
     headers: { "Content-Type": "application/json", ...(settings.token ? { "X-ReadAloud-Token": settings.token } : {}) },
@@ -61,7 +87,8 @@ export async function requestReadingAssist(settings: { baseUrl: string; token: s
   if (Number.isFinite(contentLength) && contentLength > 65_536) throw new Error("Invalid AI response.");
   const raw = await response.text();
   if (raw.length > 16_384) throw new Error("Invalid AI response.");
-  const result = JSON.parse(raw) as Partial<AssistResult>;
+  const result = JSON.parse(raw) as Partial<AssistResult> | null;
+  if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid AI response.");
   if (!["gentle", "normal", "lively"].includes(result.pace ?? "") ||
       !["gemini", "groq"].includes(result.provider ?? "") ||
       typeof result.explanation !== "string" || result.explanation.length > 1600) {

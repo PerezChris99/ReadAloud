@@ -108,7 +108,7 @@ python -m pytest apps/api/test
 For a local API, copy `apps/api/.env.example` to `apps/api/.env`, configure local-only values, install Tesseract, then run:
 
 ```sh
-uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8787
+uvicorn app.main:app --app-dir apps/api --env-file apps/api/.env --host 127.0.0.1 --port 8787
 ```
 
 Do not expose that development command to the public internet. Production requires HTTPS, a high-entropy `READALOUD_API_TOKEN`, exact `READALOUD_ALLOWED_HOSTS` and `READALOUD_CORS_ORIGINS`, protected shared Redis rate-limit storage, secret-manager-backed Azure credentials, ingress/request timeouts, monitoring and provider spend limits. A single shared bearer token is not a multi-user identity or account system.

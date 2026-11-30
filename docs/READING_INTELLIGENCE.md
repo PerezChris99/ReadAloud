@@ -22,3 +22,7 @@ Off: original reading, no AI calls. Natural: contextual pacing, no explanation. 
 ## Playback recovery
 
 A failed neural speech request falls back to the device voice for the remainder of the current run. Pause cancels pending callbacks and resumes from the current sentence boundary. Changing voice or selecting/importing another book stops obsolete playback. Verify these flows on actual builds. Production API keys and free-tier eligibility still require operator configuration.
+
+## First-use connection check
+
+Enter the ReadAloud service URL and service access token in Reader settings, then select Check service connection. It verifies authenticated API configuration flags without submitting book content or making paid provider calls. A configured flag does not guarantee that a key, model or quota works; the final live-provider smoke test must still be run. Save preferences, import a document and enable your desired reading mode. Local reading requires no API account.
