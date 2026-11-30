@@ -7,7 +7,8 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import Response
+from fastapi.responses import Response, JSONResponse
+from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -18,6 +19,7 @@ from slowapi.util import get_remote_address
 from .extractors import ALLOWED_EXTENSIONS, extract_document
 from .security import RequestBodyLimitMiddleware, api_environment, verify_client
 from .speech import VOICE_PRESETS, synthesize_neural_speech
+from .intelligence import AssistRequest, AssistResult, assist, configured
 
 APP_VERSION = "0.2.0"
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
@@ -30,7 +32,8 @@ EXTRACTION_SEMAPHORE = asyncio.Semaphore(MAX_CONCURRENT_EXTRACTIONS)
 limiter = Limiter(
     key_func=get_remote_address,
     storage_uri=os.getenv("REDIS_URL") or "memory://",
-    headers_enabled=True,
+    # Enforce limits without SlowAPI trying to inject headers into dict returns.
+    headers_enabled=False,
     default_limits=["120/minute"],
 )
 
@@ -45,6 +48,11 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Do not echo private book passages or other submitted input in errors.
+    return JSONResponse(status_code=422, content={"detail": "Invalid request. Check the supplied fields and limits."})
 
 allowed_hosts = [value.strip() for value in os.getenv("READALOUD_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver").split(",") if value.strip()]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
@@ -90,7 +98,7 @@ app.add_middleware(
 app.add_middleware(
     RequestBodyLimitMiddleware,
     max_bytes=MAX_SPEECH_REQUEST_BYTES,
-    paths={"/v1/speech"},
+    paths={"/v1/speech", "/v1/reading/assist"},
 )
 
 class SpeechRequest(BaseModel):
@@ -155,6 +163,16 @@ async def extract(request: Request, file: UploadFile = File(...)):
         await file.close()
         if acquired:
             EXTRACTION_SEMAPHORE.release()
+
+@app.get("/v1/reading/providers", dependencies=[Depends(verify_client)])
+@limiter.limit("30/minute")
+async def reading_providers(request: Request):
+    return {"gemini": configured("gemini"), "groq": configured("groq")}
+
+@app.post("/v1/reading/assist", dependencies=[Depends(verify_client)], response_model=AssistResult)
+@limiter.limit("6/minute;30/day")
+async def reading_assist(request: Request, payload: AssistRequest):
+    return await assist(payload)
 
 @app.post("/v1/speech", dependencies=[Depends(verify_client)])
 @limiter.limit("30/minute")

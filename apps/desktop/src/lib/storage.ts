@@ -37,15 +37,16 @@ function getDatabase(): Promise<IDBPDatabase<ReadAloudDB>> {
           if (!transaction) throw new Error("Library upgrade transaction is unavailable.");
           const summaryStore = transaction.objectStore("books");
           const dataStore = transaction.objectStore("bookData");
-          const cursorRequest = summaryStore.openCursor();
-          cursorRequest.onsuccess = () => {
-            const cursor = cursorRequest.result;
-            if (!cursor) return;
-            const record = cursor.value as unknown as BookRecord;
-            dataStore.put({ ...record, text: "" });
-            cursor.update(toSummary(record));
-            cursor.continue();
-          };
+          // idb wraps IDBRequest and cursor operations in promises.
+          void (async () => {
+            let cursor = await summaryStore.openCursor();
+            while (cursor) {
+              const record = cursor.value as unknown as BookRecord;
+              await dataStore.put({ ...record, text: "" });
+              await cursor.update(toSummary(record));
+              cursor = await cursor.continue();
+            }
+          })().catch(() => { try { transaction.abort(); } catch { /* already aborted */ } });
         }
       },
     });
@@ -90,7 +91,7 @@ export async function updateReadingPosition(bookId: string, sentenceIndex: numbe
   const tx = db.transaction("books", "readwrite");
   const summaryStore = tx.objectStore("books");
   const summary = await summaryStore.get(bookId);
-  if (summary) await summaryStore.put({ ...summary, lastSentenceIndex: Math.max(0, Math.floor(sentenceIndex)) });
+  if (summary) await summaryStore.put({ ...summary, lastSentenceIndex: Number.isFinite(sentenceIndex) ? Math.max(0, Math.min(Math.floor(sentenceIndex), Math.max(0, summary.sentenceCount - 1))) : 0 });
   await tx.done;
 }
 
