@@ -69,8 +69,9 @@ async def reserve(provider: Provider) -> None:
     day = datetime.now(timezone.utc).date().isoformat()
     redis_url = os.getenv("REDIS_URL", "").strip()
     if redis_url:
-        redis = Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
+        redis = None
         try:
+            redis = Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
             count = await redis.eval(
                 "local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n>=tonumber(ARGV[1]) then return -1 end; "
                 "n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],172800) end; return n",
@@ -79,7 +80,11 @@ async def reserve(provider: Provider) -> None:
         except Exception:
             raise ProviderUnavailable() from None
         finally:
-            await redis.aclose()
+            if redis is not None:
+                try:
+                    await redis.aclose()
+                except Exception:
+                    pass
     elif os.getenv("APP_ENV", "development").strip().lower() == "production":
         raise ProviderUnavailable()
     else:
@@ -103,6 +108,8 @@ def parse_result(text: str, provider: Provider, mode: str) -> AssistResult:
         result = AssistResult(**obj, provider=provider)
         if mode == "natural":
             result.explanation = ""
+        elif any(0xD800 <= ord(c) <= 0xDFFF for c in result.explanation):
+            raise ValueError("Invalid Unicode in provider response.")
         return result
     except (ValueError, TypeError):
         raise ProviderUnavailable() from None
@@ -166,7 +173,7 @@ async def generate(provider: Provider, request: AssistRequest) -> AssistResult:
 
 async def assist(request: AssistRequest) -> AssistResult:
     if not request.passage.strip() or any(0xD800 <= ord(c) <= 0xDFFF for c in request.passage):
-        raise HTTPException(422, "Passage cannot be blank.")
+        raise HTTPException(422, "Passage is blank or contains invalid Unicode.")
     order: list[Provider] = ["gemini", "groq"] if request.provider == "auto" else [request.provider]
     available = [provider for provider in order if configured(provider)]
     if not available:

@@ -7,7 +7,8 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import Response
+from fastapi.responses import Response, JSONResponse
+from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -31,7 +32,8 @@ EXTRACTION_SEMAPHORE = asyncio.Semaphore(MAX_CONCURRENT_EXTRACTIONS)
 limiter = Limiter(
     key_func=get_remote_address,
     storage_uri=os.getenv("REDIS_URL") or "memory://",
-    headers_enabled=True,
+    # Enforce limits without SlowAPI trying to inject headers into dict returns.
+    headers_enabled=False,
     default_limits=["120/minute"],
 )
 
@@ -46,6 +48,11 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Do not echo private book passages or other submitted input in errors.
+    return JSONResponse(status_code=422, content={"detail": "Invalid request. Check the supplied fields and limits."})
 
 allowed_hosts = [value.strip() for value in os.getenv("READALOUD_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver").split(",") if value.strip()]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)

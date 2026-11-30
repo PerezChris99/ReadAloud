@@ -17,7 +17,7 @@ async function db(): Promise<SQLite.SQLiteDatabase> {
       await connection.execAsync("CREATE INDEX IF NOT EXISTS idx_books_indexed_at ON books(indexed_at DESC)");
       await connection.execAsync("CREATE INDEX IF NOT EXISTS idx_books_title ON books(title COLLATE NOCASE)");
       return connection;
-    })();
+    })().catch(error => { database = undefined; throw error; });
   }
   return database;
 }
@@ -79,7 +79,7 @@ export async function saveBook(book: BookRecord): Promise<void> {
 
 export async function updateReadingPosition(bookId: string, sentenceIndex: number): Promise<void> {
   const connection = await db();
-  await connection.runAsync("UPDATE books SET last_sentence_index = ? WHERE id = ?", Math.max(0, Math.floor(sentenceIndex)), bookId);
+  await connection.runAsync("UPDATE books SET last_sentence_index = MIN(?, MAX(0, sentence_count - 1)) WHERE id = ?", Number.isFinite(sentenceIndex) ? Math.max(0, Math.floor(sentenceIndex)) : 0, bookId);
 }
 
 export async function deleteBook(bookId: string): Promise<void> {

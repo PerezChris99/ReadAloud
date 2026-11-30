@@ -98,3 +98,27 @@ def test_provider_request_contract(monkeypatch, provider):
     result = asyncio.run(ai.generate(provider, ai.AssistRequest(passage="A difficult idea.", mode="simple")))
     assert result.provider == provider
     assert result.explanation == "Plain words."
+
+
+def test_assist_validation_error_does_not_echo_passage(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.security import verify_client
+    monkeypatch.setitem(app.dependency_overrides, verify_client, lambda: None)
+    response = TestClient(app).post("/v1/reading/assist", json={"passage": "private marker", "mode": "invalid"})
+    assert response.status_code == 422
+    assert "private marker" not in response.text
+
+
+def test_provider_status_and_disabled_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.security import verify_client
+    monkeypatch.setitem(app.dependency_overrides, verify_client, lambda: None)
+    monkeypatch.setenv("READALOUD_AI_ENABLED", "false")
+    client = TestClient(app)
+    status = client.get("/v1/reading/providers")
+    assert status.status_code == 200
+    assert status.json() == {"gemini": False, "groq": False}
+    response = client.post("/v1/reading/assist", json={"passage": "A sentence.", "mode": "simple"})
+    assert response.status_code == 503
