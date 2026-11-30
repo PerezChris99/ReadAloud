@@ -8,7 +8,7 @@ Defaults: Gemini 3.1 Flash-Lite and Groq openai/gpt-oss-20b. Models and quotas a
 
 ## Reader controls
 
-Off: original reading, no AI calls. Natural: contextual pacing, no explanation. Simple: plain-language notes only where useful. Detailed: more context. The exact indexed sentence remains the narration; AI can change only a bounded rate multiplier. Installed/optional Azure voices remain the speech engines. AI is not itself a replacement TTS engine. Manual Analyse/Explain requests the current group of up to six sentences (3200 characters max). Automatic is separately opt-in: at most one request per 30 seconds and 12 per session, only during playback; no waiting on AI for playback. Notes are visually separate and can be listened to using a device voice without advancing the book. No persistent AI note cache. AI results can be wrong.
+Off: original reading, no AI calls. Natural: contextual pacing, no explanation. Simple: plain-language notes only where useful. Detailed: more context. The exact indexed sentence remains the narration; AI can change only a bounded rate multiplier. Installed/optional Azure voices remain the speech engines. AI is not itself a replacement TTS engine. Manual Analyse/Explain requests the current group of up to six sentences (3200 characters max), or the focused sentence if the group exceeds the cap. Automatic is separately opt-in: at most one request per 30 seconds and 12 per session, only during playback; no waiting on AI for playback. Notes are visually separate and can be listened to using a device voice without advancing the book. No persistent AI note cache. AI results can be wrong.
 
 ## Release checks — NOT RUN
 

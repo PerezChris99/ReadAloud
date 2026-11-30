@@ -65,3 +65,36 @@ def test_development_daily_cap(monkeypatch):
     asyncio.run(ai.reserve("gemini"))
     with pytest.raises(ai.ProviderUnavailable):
         asyncio.run(ai.reserve("gemini"))
+
+
+@pytest.mark.parametrize("provider", ["gemini", "groq"])
+def test_provider_request_contract(monkeypatch, provider):
+    import json
+    import httpx
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-google")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq")
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setattr(ai, "_local_counts", {})
+    client_class = httpx.AsyncClient
+
+    def respond(request):
+        body = json.loads(request.content)
+        assert request.method == "POST"
+        if provider == "gemini":
+            assert request.url.host == "generativelanguage.googleapis.com"
+            assert request.headers["x-goog-api-key"] == "fake-google"
+            assert json.loads(body["contents"][0]["parts"][0]["text"])["quoted_passage"] == "A difficult idea."
+            assert body["generationConfig"]["responseMimeType"] == "application/json"
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"pace":"gentle","explanation":"Plain words."}'}]}}]})
+        assert request.url.host == "api.groq.com"
+        assert request.headers["authorization"] == "Bearer fake-groq"
+        assert json.loads(body["messages"][1]["content"])["quoted_passage"] == "A difficult idea."
+        assert body["response_format"]["type"] == "json_object"
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"pace":"gentle","explanation":"Plain words."}'}}]})
+
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda **kwargs: client_class(transport=httpx.MockTransport(respond), **kwargs))
+    result = asyncio.run(ai.generate(provider, ai.AssistRequest(passage="A difficult idea.", mode="simple")))
+    assert result.provider == provider
+    assert result.explanation == "Plain words."

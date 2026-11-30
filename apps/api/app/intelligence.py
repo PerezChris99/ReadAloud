@@ -72,8 +72,9 @@ async def reserve(provider: Provider) -> None:
         redis = Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
         try:
             count = await redis.eval(
-                "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],172800) end; return n",
-                1, "readaloud:ai:budget:" + provider + ":" + day,
+                "local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n>=tonumber(ARGV[1]) then return -1 end; "
+                "n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],172800) end; return n",
+                1, "readaloud:ai:budget:" + provider + ":" + day, cap,
             )
         except Exception:
             raise ProviderUnavailable() from None
@@ -86,9 +87,11 @@ async def reserve(provider: Provider) -> None:
             if key[1] != day:
                 del _local_counts[key]
         key = (provider, day)
+        if _local_counts.get(key, 0) >= cap:
+            raise ProviderUnavailable()
         count = _local_counts.get(key, 0) + 1
         _local_counts[key] = count
-    if count > cap:
+    if count < 0 or count > cap:
         raise ProviderUnavailable()
 
 
@@ -162,7 +165,7 @@ async def generate(provider: Provider, request: AssistRequest) -> AssistResult:
 
 
 async def assist(request: AssistRequest) -> AssistResult:
-    if not request.passage.strip():
+    if not request.passage.strip() or any(0xD800 <= ord(c) <= 0xDFFF for c in request.passage):
         raise HTTPException(422, "Passage cannot be blank.")
     order: list[Provider] = ["gemini", "groq"] if request.provider == "auto" else [request.provider]
     available = [provider for provider in order if configured(provider)]

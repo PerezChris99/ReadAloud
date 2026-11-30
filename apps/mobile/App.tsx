@@ -120,7 +120,7 @@ export default function App() {
   const pageIndex = selected ? sentenceToPageIndex(selected.sentences, selected.pagePreviews, currentSentence) : 0;
   const pagePreview = selected?.pagePreviews[pageIndex] ?? "";
   const api: DocumentApiSettings = useMemo(() => ({ baseUrl: apiBaseUrl.trim(), token: apiToken }), [apiBaseUrl, apiToken]);
-  const assistance = useReadingAssist(selected, currentSentence, playing, api, assistMode, assistProvider, assistAutomatic);
+  const assistance = useReadingAssist(selected, currentSentence, playing && screen !== "settings", api, assistMode, assistProvider, assistAutomatic);
   const assistRate = assistance.getRate;
 
   useEffect(() => {
@@ -534,15 +534,7 @@ export default function App() {
         </Pressable>
         <Text style={styles.supported}>PDF · EPUB · Word · Text · HTML · Markdown · Images/OCR</Text>
       </View>
-      {busy && <View style={styles.indexCard}><View style={styles.indexRow}><ActivityIndicator color={colors.skyDeep}/><View style={styles.indexCopy}><Text style={styles.indexTitle}>Getting your book ready</Text><Text style={styles.indexSub}>{indexLabel}</Text></View><Text style={styles.indexPercent}>{indexProgress}%</Text></View>{assistMode !== "off" && <View style={styles.settingsCard}>
-         <Text style={styles.formLabel}>READING INTELLIGENCE · {assistMode.toUpperCase()}</Text>
-         <Text style={styles.formHint}>Original text is preserved. AI notes are separate and may be inaccurate.</Text>
-         <Pressable style={styles.importOutline} disabled={assistance.busy} onPress={() => void assistance.run()}><Text style={styles.importOutlineText}>{assistance.busy ? "Analysing passage…" : assistMode === "natural" ? "Analyse delivery" : "Explain this passage"}</Text></Pressable>
-         {assistance.result?.explanation ? <><Text style={styles.paperText}>{assistance.result.explanation}</Text><Text style={styles.formHint}>AI · {assistance.result.provider}</Text>
-         <Pressable style={styles.importOutline} onPress={() => { const note = assistance.result?.explanation; if (note) { void (async () => { const expected = runId.current + 1; await stop(); if (runId.current === expected) Speech.speak(note, { rate, volume }); })(); } }}><Text style={styles.importOutlineText}>Listen to explanation (device voice)</Text></Pressable></> : null}
-         {assistance.status ? <Text style={styles.formHint}>{assistance.status}</Text> : null}
-       </View>}
-       <View style={styles.progressTrack}><View style={[styles.progressFill, { width: indexProgress + "%" }]}/></View></View>}
+      {busy && <View style={styles.indexCard}><View style={styles.indexRow}><ActivityIndicator color={colors.skyDeep}/><View style={styles.indexCopy}><Text style={styles.indexTitle}>Getting your book ready</Text><Text style={styles.indexSub}>{indexLabel}</Text></View><Text style={styles.indexPercent}>{indexProgress}%</Text></View><View style={styles.progressTrack}><View style={[styles.progressFill, { width: indexProgress + "%" }]}/></View></View>}
       {success ? <Pressable style={styles.successBox} onPress={() => setSuccess("")}><Text style={styles.successText}>{success}  ×</Text></Pressable> : null}
       {error ? <Pressable style={styles.errorBox} onPress={() => setError("")}><Text style={styles.errorText}>{error}  ×</Text></Pressable> : null}
       <View style={styles.sectionHeading}><View><Text style={styles.sectionTitle}>Pick up where you left off</Text><Text style={styles.sectionSub}>Your library stays on this device.</Text></View><Pressable onPress={() => setScreen("library")}><Text style={styles.link}>View library →</Text></Pressable></View>
@@ -579,6 +571,14 @@ export default function App() {
         {captionsEnabled ? <Text style={styles.captionText}>{activeSentence || "Press play to begin listening."}</Text> : <Text style={styles.captionOff}>Enable captions in Settings to follow each sentence.</Text>}
         <View style={styles.captionFooter}><View style={[styles.statusDot, playing && styles.statusDotActive]}/><Text style={styles.captionStatus}>{playing ? "Reading aloud" : paused ? "Paused" : "Ready when you are"}</Text><Text style={styles.captionCount}>{Math.min(currentSentence + 1, selected.sentences.length)} / {selected.sentences.length}</Text></View>
       </View>
+      {assistMode !== "off" && <View style={styles.settingsCard}>
+         <Text style={styles.formLabel}>READING INTELLIGENCE · {assistMode.toUpperCase()}</Text>
+         <Text style={styles.formHint}>Original text is preserved. AI notes are separate and may be inaccurate.</Text>
+         <Pressable style={styles.importOutline} disabled={assistance.busy || Boolean(assistance.result)} onPress={() => void assistance.run()}><Text style={styles.importOutlineText}>{assistance.busy ? "Analysing passage…" : assistance.result ? "Passage analysed" : assistMode === "natural" ? "Analyse delivery" : "Explain this passage"}</Text></Pressable>
+         {assistance.result?.explanation ? <><Text style={styles.paperText}>{assistance.result.explanation}</Text><Text style={styles.formHint}>AI · {assistance.result.provider}</Text>
+         <Pressable style={styles.importOutline} onPress={() => { const note = assistance.result?.explanation; if (note) { void (async () => { const expected = runId.current + 1; await stop(); if (runId.current === expected) Speech.speak(note, { rate, volume }); })(); } }}><Text style={styles.importOutlineText}>Listen to explanation (device voice)</Text></Pressable></> : null}
+         {assistance.status ? <Text style={styles.formHint}>{assistance.status}</Text> : null}
+       </View>}
       <View style={styles.progressTrack}><View style={[styles.progressFill, { width: (Math.round(((currentSentence + 1) / Math.max(1, selected.sentences.length)) * 100)) + "%" }]}/></View>
       <View style={styles.progressTextRow}><Text style={styles.bookMeta}>{Math.round(((currentSentence + 1) / Math.max(1, selected.sentences.length)) * 100)}% through the book</Text><Text style={styles.bookMeta}>{Math.max(0, selected.sentences.length - currentSentence - 1)} sentences left</Text></View>
       <View style={styles.transport}>

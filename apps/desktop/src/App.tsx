@@ -68,7 +68,7 @@ export default function App() {
   const selected = selectedBook;
   const api: ApiSettings = useMemo(() => ({ baseUrl: normaliseApiUrl(apiBase), token: apiToken }), [apiBase, apiToken]);
   const activeSentence = selected?.sentences[sentenceIndex] ?? "";
-  const assistance = useReadingAssist(selected, sentenceIndex, playing, api, assistMode, assistProvider, assistAutomatic);
+  const assistance = useReadingAssist(selected, sentenceIndex, playing && !showSettings, api, assistMode, assistProvider, assistAutomatic);
   const assistRate = assistance.getRate;
   const pageIndex = selected ? sentenceToPageIndex(selected.sentences, selected.pagePreviews, sentenceIndex) : 0;
   const pagePreview = selected?.pagePreviews[pageIndex] ?? "";
@@ -382,7 +382,7 @@ export default function App() {
                 {assistMode !== "off" && <div className="reading-assist">
                   <strong>Reading intelligence · {assistMode}</strong>
                   <p>Original text is preserved. AI notes are separate and may be inaccurate.</p>
-                  <button className="button quiet" disabled={assistance.busy} onClick={() => void assistance.run()}>{assistance.busy ? "Analysing passage…" : assistMode === "natural" ? "Analyse delivery" : "Explain this passage"}</button>
+                  <button className="button quiet" disabled={assistance.busy || Boolean(assistance.result)} onClick={() => void assistance.run()}>{assistance.busy ? "Analysing passage…" : assistance.result ? "Passage analysed" : assistMode === "natural" ? "Analyse delivery" : "Explain this passage"}</button>
                   {assistance.result?.explanation && <><p>{assistance.result.explanation}</p><small>AI · {assistance.result.provider}</small><button className="button quiet" onClick={() => { const note = assistance.result?.explanation; if (note) { stopPlayback(); const utterance = new SpeechSynthesisUtterance(note); utterance.rate = rate; utterance.volume = volume; window.speechSynthesis.speak(utterance); } }}>Listen to explanation (device voice)</button></>}
                   {assistance.status && <p role="status">{assistance.status}</p>}
                 </div>}

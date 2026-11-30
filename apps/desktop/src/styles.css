@@ -81,3 +81,11 @@ body, .main-panel { background: var(--smoke); color: var(--ink); }
 @media (max-width: 800px) {
   .welcome-card::after { width: min(54%, 230px); right: -30px; top: 48px; opacity: .15; }
 }
+
+/* AI notes are visually separate from the exact book caption. */
+.reading-assist { display: grid; gap: 8px; padding: 14px; margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; }
+.reading-assist strong { font-size: 13px; color: var(--navy); }
+.reading-assist p { margin: 0; font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reading-assist small { color: #475569; }
+.reading-assist .button { white-space: normal; }
+.reading-assist button:disabled { opacity: .6; cursor: default; }

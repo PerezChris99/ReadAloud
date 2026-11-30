@@ -7,17 +7,40 @@ export interface AssistResult { pace: AssistPace; explanation: string; provider:
 export const ASSIST_MODES = ["off", "natural", "simple", "detailed"] as const;
 export const ASSIST_PROVIDERS = ["auto", "gemini", "groq"] as const;
 
+const PASSAGE_LIMIT = 3200;
+
+function passageBounds(book: BookRecord, index: number): { start: number; end: number; key: string } {
+  const current = Math.max(0, Math.min(book.sentences.length - 1, Number.isFinite(index) ? Math.trunc(index) : 0));
+  const start = Math.floor(current / 6) * 6;
+  const end = Math.min(start + 6, book.sentences.length);
+  let length = Math.max(0, end - start - 1);
+  for (let i = start; i < end; i++) length += book.sentences[i]?.length ?? 0;
+  // If the group exceeds the cap, focus on the actual sentence instead of
+  // silently explaining an earlier sentence that was inside the truncated group.
+  return length > PASSAGE_LIMIT
+    ? { start: current, end: current + 1, key: book.id + ":sentence:" + current }
+    : { start, end, key: book.id + ":group:" + start };
+}
+
+export function assistPassageKey(book: BookRecord, index: number): string {
+  return passageBounds(book, index).key;
+}
+
 export function assistPassage(book: BookRecord, index: number): { key: string; text: string } {
-  const start = Math.floor(Math.max(0, index) / 6) * 6;
-  return { key: book.id + ":" + start, text: Array.from(book.sentences.slice(start, start + 6).join(" ")).slice(0, 3200).join("") };
+  const { start, end, key } = passageBounds(book, index);
+  const text = book.sentences.slice(start, end).map(s => s.slice(0, PASSAGE_LIMIT)).join(" ").slice(0, PASSAGE_LIMIT);
+  // Do not split a surrogate pair at the text boundary.
+  const last = text.charCodeAt(text.length - 1);
+  return { key, text: last >= 0xD800 && last <= 0xDBFF ? text.slice(0, -1) : text };
 }
 
 // Always narrate the exact indexed sentence. Pacing is the only AI-controlled
 // playback parameter; it remains bounded around the user's chosen speed.
 export function expressiveRate(text: string, rate: number, pace?: AssistPace): number {
+  const baseline = Number.isFinite(rate) ? rate : 1;
   const factor = pace === "gentle" ? 0.92 : pace === "lively" ? 1.04
     : text.length > 180 || /[;:]/.test(text) ? 0.95 : 1;
-  return Math.max(0.75, Math.min(1.35, rate * factor));
+  return Math.max(0.75, Math.min(1.35, baseline * factor));
 }
 
 export async function requestReadingAssist(settings: { baseUrl: string; token: string }, passage: string, mode: Exclude<AssistMode, "off">, provider: AssistProvider, signal: AbortSignal): Promise<AssistResult> {
@@ -34,6 +57,8 @@ export async function requestReadingAssist(settings: { baseUrl: string; token: s
     body: JSON.stringify({ passage, mode, provider }),
   });
   if (!response.ok) throw new Error("AI assistance unavailable or quota reached. Original reading continues.");
+  const contentLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > 65_536) throw new Error("Invalid AI response.");
   const raw = await response.text();
   if (raw.length > 16_384) throw new Error("Invalid AI response.");
   const result = JSON.parse(raw) as Partial<AssistResult>;

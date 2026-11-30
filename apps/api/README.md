@@ -26,3 +26,7 @@ Protected routes require the X-ReadAloud-Token header when READALOUD_API_TOKEN i
 ## Production gates
 
 Use HTTPS, set exact allowed hosts and CORS origins, provide a high-entropy service token, set Azure quotas/spend alerts, restrict network ingress, and configure REDIS_URL for shared rate limits across more than one worker. The built-in in-memory limiter is only suitable for a single process. A single shared token is a self-hosting primitive, not full public multi-user identity or subscription authorization; do not expose it as a public service until per-user authentication and usage accounting are integrated.
+
+## Optional reading intelligence
+
+See [Reading intelligence configuration and verification](../../docs/READING_INTELLIGENCE.md). Server-only Gemini and Groq credentials, per-provider attempt limits and the AI enable flag are defined in .env.example. No provider keys belong in client bundles.
