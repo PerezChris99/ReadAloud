@@ -499,3 +499,8 @@ These tests validate selected boundaries, not the complete acceptance matrix. Pa
 ## Reading intelligence and playback recovery — NOT RUN
 
 See [READING_INTELLIGENCE.md](./READING_INTELLIGENCE.md). Verify JSON endpoints, private validation errors, quota/Redis failure, original playback during AI failure, neural request fallback, pause/resume at the current sentence, obsolete playback cancellation, and IndexedDB v1 migration. Record actual platform results before release.
+
+
+## AI and playback resilience follow-up — NOT RUN
+
+Verify automatic assistance preference survives app restart on desktop and mobile; an MP3 that fails to decode or an audio-player error falls back to the installed device voice; the current sentence is replayed; remaining sentences continue on that device voice; stop, pause, book switch, voice changes and end-of-book do not leave stale audio callbacks or cached temporary audio.
