@@ -277,9 +277,35 @@ export default function App() {
           albumTitle: "Your listening library",
         });
         playerSubscriptionRef.current = audioPlayer.addListener("playbackStatusUpdate", (status) => {
-          if (!status.didJustFinish) return;
           const segment = activeNeuralSegmentRef.current;
           if (!segment) return;
+          const playbackError = "error" in status && typeof status.error === "string" ? status.error : "";
+          if (playbackError) {
+            activeNeuralSegmentRef.current = null;
+            const cached = cachedAudioRef.current;
+            cachedAudioRef.current = null;
+            if (cached) { try { cached.delete(); } catch { /* cleanup only */ } }
+            try {
+              playerSubscriptionRef.current?.remove();
+              playerRef.current?.setActiveForLockScreen(false);
+              playerRef.current?.pause();
+              playerRef.current?.remove();
+            } catch { /* release best-effort */ }
+            playerSubscriptionRef.current = null;
+            playerRef.current = null;
+            if (shouldContinue.current && segment.token === runId.current) {
+              localFallbackRun.current = segment.token;
+              setError("Neural audio playback failed. Continuing with the installed device voice.");
+              void playSentence(segment.book, segment.index, segment.token).catch(reason => {
+                if (segment.token === runId.current) handlePlaybackError(reason);
+              });
+            } else {
+              setPlaying(false);
+              setPaused(false);
+            }
+            return;
+          }
+          if (!status.didJustFinish) return;
           activeNeuralSegmentRef.current = null;
           const cached = cachedAudioRef.current;
           cachedAudioRef.current = null;

@@ -54,8 +54,14 @@ export default function App() {
   const [apiToken, setApiToken] = useState("");
   const [assistMode, setAssistMode] = useState<AssistMode>(() => { try { const value = localStorage.getItem("readaloud.assistMode") as AssistMode; return ASSIST_MODES.includes(value) ? value : "off"; } catch { return "off"; } });
   const [assistProvider, setAssistProvider] = useState<AssistProvider>(() => { try { const value = localStorage.getItem("readaloud.assistProvider") as AssistProvider; return ASSIST_PROVIDERS.includes(value) ? value : "auto"; } catch { return "auto"; } });
-  const [assistAutomatic, setAssistAutomatic] = useState(false);
-  useEffect(() => { try { localStorage.setItem("readaloud.assistMode", assistMode); localStorage.setItem("readaloud.assistProvider", assistProvider); } catch { /* session preferences remain available */ } }, [assistMode, assistProvider]);
+  const [assistAutomatic, setAssistAutomatic] = useState(() => { try { return localStorage.getItem("readaloud.assistAutomatic") === "true"; } catch { return false; } });
+  useEffect(() => {
+    try {
+      localStorage.setItem("readaloud.assistMode", assistMode);
+      localStorage.setItem("readaloud.assistProvider", assistProvider);
+      localStorage.setItem("readaloud.assistAutomatic", String(assistAutomatic));
+    } catch { /* session preferences remain available */ }
+  }, [assistMode, assistProvider, assistAutomatic]);
   const [showSettings, setShowSettings] = useState(false);
   const [infoPage, setInfoPage] = useState<"about" | "privacy" | "terms" | "license" | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -163,9 +169,15 @@ export default function App() {
           if (runToken !== playbackRunRef.current) return;
           if (audioUrlRef.current === objectUrl) audioUrlRef.current = null;
           if (audioRef.current === audio) audioRef.current = null;
-          setPlaying(false);
-          shouldContinue.current = false;
-          setNotice({ tone: "error", message: "The generated audio could not be played. Switch to a system voice or retry." });
+          if (shouldContinue.current) {
+            // A stream can pass fetch/play() and still fail to decode. Fall back
+            // to the installed voice for the rest of this playback run.
+            localFallbackRun.current = runToken;
+            setNotice({ tone: "warn", message: "Neural audio could not be decoded. Continuing with the installed device voice." });
+            void speakIndex(book, index, runToken);
+          } else {
+            setPlaying(false);
+          }
         };
         await audio.play();
         return;
