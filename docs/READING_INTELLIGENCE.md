@@ -26,3 +26,8 @@ A failed neural speech request falls back to the device voice for the remainder 
 ## First-use connection check
 
 Enter the ReadAloud service URL and service access token in Reader settings, then select Check service connection. It verifies authenticated API configuration flags without submitting book content or making paid provider calls. A configured flag does not guarantee that a key, model or quota works; the final live-provider smoke test must still be run. Save preferences, import a document and enable your desired reading mode. Local reading requires no API account.
+
+
+## Playback resilience follow-up
+
+Neural API failures and decoded-audio playback errors fall back to the installed device voice for the current reading run. The current sentence is replayed rather than skipped; subsequent sentences stay on the fallback voice until playback is restarted. Desktop persists the automatic-assistance toggle alongside mode and provider. Mobile persists all three through the platform secure store. These UI/native event paths still require full app type-checks and device verification.
